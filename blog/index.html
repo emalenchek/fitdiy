@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0e141c">
+<title>Engineering notes — FitDIY</title>
+<meta name="description" content="Technical deep-dives from building FitDIY: on-device AI, local-first storage, and computer vision on iOS.">
+<link rel="canonical" href="https://emalenchek.github.io/fitdiy/blog/">
+<link rel="icon" type="image/png" sizes="32x32" href="../assets/img/favicon-32.png">
+<link rel="apple-touch-icon" href="../assets/img/apple-touch-icon.png">
+<link rel="stylesheet" href="../assets/css/site.css">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="FitDIY">
+<meta property="og:title" content="FitDIY engineering notes">
+<meta property="og:description" content="Technical deep-dives from building FitDIY: on-device AI, local-first storage, and computer vision on iOS.">
+<meta property="og:url" content="https://emalenchek.github.io/fitdiy/blog/">
+<meta property="og:image" content="https://emalenchek.github.io/fitdiy/assets/img/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+
+<header class="site">
+  <div class="wrap">
+    <a class="brand" href="../"><img src="../assets/img/icon-256.png" alt="" width="30" height="30">FitDIY</a>
+    <nav class="site">
+      <a href="../updates/">Updates</a>
+      <a href="../about/">About</a>
+      <a href="./">Blog</a>
+      <a class="store" href="https://apps.apple.com/us/app/fitdiy/id6787160843">Get the app</a>
+    </nav>
+  </div>
+</header>
+
+<main class="page">
+  <div class="prose">
+    <h1>Engineering notes</h1>
+    <p class="meta">How FitDIY is built: no backend, no data collection — which makes some problems much more interesting.</p>
+
+    <article class="entry">
+      <h2><a href="on-device-food-scanner/">Running Gemma on an iPhone to identify dinner</a></h2>
+      <p class="meta">July 2026</p>
+      <p>FitDIY's privacy label ruled out sending meal photos to a server, so the food scanner had to run a 2.6&nbsp;GB vision-language model entirely on-device. The eval said no. A takeout tray said maybe. Here's the whole story — failed benchmarks, Jetsam kills, and why CPU beat the GPU.</p>
+    </article>
+
+  </div>
+</main>
+
+<footer class="site">
+  <div class="wrap">
+    <a class="badge" href="https://apps.apple.com/us/app/fitdiy/id6787160843"><img src="../assets/img/appstore-badge.svg" alt="Download on the App Store" width="140" height="47" loading="lazy"></a>
+    <div class="links">
+      <a href="../">Home</a>
+      <a href="../updates/">Updates</a>
+      <a href="../about/">About</a>
+      <a href="./">Blog</a>
+      <a href="https://emalenchek.github.io/fitdiy-privacy/">Privacy policy</a>
+    </div>
+    <p>No analytics, no cookies, no tracking on this site — same policy as the app.</p>
+    <p>Product data from <a href="https://world.openfoodfacts.org/">Open Food Facts</a> (ODbL) and <a href="https://fdc.nal.usda.gov/">USDA FoodData Central</a>. Apple, the Apple logo, and App Store are trademarks of Apple Inc.</p>
+  </div>
+</footer>
+
+</body>
+</html>

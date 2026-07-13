@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0e141c">
+<title>Running Gemma on an iPhone to identify dinner — FitDIY</title>
+<meta name="description" content="FitDIY's privacy label ruled out server-side AI, so the food scanner runs a 2.6 GB vision-language model entirely on-device. The eval said no; a takeout tray said maybe. The full engineering story.">
+<link rel="canonical" href="https://emalenchek.github.io/fitdiy/blog/on-device-food-scanner/">
+<link rel="icon" type="image/png" sizes="32x32" href="../../assets/img/favicon-32.png">
+<link rel="apple-touch-icon" href="../../assets/img/apple-touch-icon.png">
+<link rel="stylesheet" href="../../assets/css/site.css">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="FitDIY">
+<meta property="og:title" content="Running Gemma on an iPhone to identify dinner">
+<meta property="og:description" content="A fitness app with a Data Not Collected privacy label can't send meal photos to a server — so the scanner runs a 2.6 GB VLM on-device. Failed evals, Jetsam kills, and why CPU beat GPU.">
+<meta property="og:url" content="https://emalenchek.github.io/fitdiy/blog/on-device-food-scanner/">
+<meta property="og:image" content="https://emalenchek.github.io/fitdiy/assets/img/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+
+<header class="site">
+  <div class="wrap">
+    <a class="brand" href="../../"><img src="../../assets/img/icon-256.png" alt="" width="30" height="30">FitDIY</a>
+    <nav class="site">
+      <a href="../../updates/">Updates</a>
+      <a href="../../about/">About</a>
+      <a href="../">Blog</a>
+      <a class="store" href="https://apps.apple.com/us/app/fitdiy/id6787160843">Get the app</a>
+    </nav>
+  </div>
+</header>
+
+<main class="page">
+  <article class="prose">
+    <h1>Running Gemma on an iPhone to identify dinner</h1>
+    <p class="meta">July 2026 · ~10 minute read · FitDIY engineering notes</p>
+
+    <p>FitDIY is a fitness tracker whose App Store privacy label is <em>Data Not Collected</em>. That label is the product: no account, no backend, no analytics, everything on the phone. So when we wanted a MacroFactor-style "photograph your meal, get foods and portions" feature, the standard implementation was off the table before we wrote a line of code. Sending meal photos to a server is data collection. On-device or nothing.</p>
+
+    <p>This is the story of shipping that feature: a benchmark that said no, a takeout tray that overturned it, an internally inconsistent SDK release, a token budget nobody documents, and a GPU that lost to the CPU.</p>
+
+    <h2>Copy the pipeline, not the hosting</h2>
+
+    <p>The best server-side implementations of this feature share a crucial design decision: the language model never produces nutrition numbers. It identifies <em>what's on the plate</em> and roughly <em>how much</em>; calories and macros come from a real food database. We copied that split exactly:</p>
+
+    <ol>
+      <li><strong>Stage 1 — VLM, on-device:</strong> photo (plus an optional text hint) → structured list of candidate foods with portion estimates.</li>
+      <li><strong>Stage 2 — database:</strong> map candidates to a bundled generic-food list, USDA FoodData Central, and a cached Open Food Facts lookup. Macros come from the database, never the model.</li>
+    </ol>
+
+    <p>The result lands in an editable plate — swap a match, fix a portion, remove a row — and nothing is logged without confirmation. The model proposes; the database prices; the user decides.</p>
+
+    <h2>Model choice: what actually fits in a phone</h2>
+
+    <p>The target device was a base iPhone 15 — 6&nbsp;GB of RAM, A16, and pointedly <em>not</em> eligible for Apple Intelligence, which excludes every non-Pro phone older than the 16. That single fact eliminated Apple's Foundation Models as the primary backend, however attractive a zero-download system model sounds.</p>
+
+    <div class="table-scroll">
+      <table>
+        <tr><th></th><th>Gemma 4 E2B</th><th>Gemma 4 E4B</th><th>Apple Foundation Models</th></tr>
+        <tr><td>File size</td><td>2.58 GB (.litertlm)</td><td>3.65 GB</td><td>0 (system model)</td></tr>
+        <tr><td>Inference memory</td><td>~1.45 GB (GPU)</td><td>~3.4 GB</td><td>n/a</td></tr>
+        <tr><td>Base iPhone 15 (6 GB)</td><td><strong>fits</strong></td><td>too big</td><td><strong>never runs</strong> (needs Apple Intelligence)</td></tr>
+        <tr><td>License</td><td>Apache 2.0</td><td>Apache 2.0</td><td>n/a</td></tr>
+      </table>
+    </div>
+
+    <p>So: Gemma 4 E2B via LiteRT-LM, Google's official Swift runtime for edge LLMs. Since Gemma 4, the license is plain Apache 2.0 — attribution text in the About screen and you're done.</p>
+
+    <h2>The eval said no</h2>
+
+    <p>Before touching the app we ran a spike: is a ~2B-parameter VLM good enough at looking at food? We sampled 100 plates from <a href="https://huggingface.co/datasets/mmathys/food-nutrients">mmathys/food-nutrients</a> — a cleaned Nutrition5k subset of overhead cafeteria plate photos with per-ingredient mass and macros as ground truth — and scored E2B (and its bigger sibling E4B) against labels, temperature 0, four prompt variants.</p>
+
+    <div class="table-scroll">
+      <table>
+        <tr><th>Best prompt</th><th>E2B</th><th>E4B</th><th>bar</th></tr>
+        <tr><td>Parse rate (strict JSON out)</td><td>100%</td><td>100%</td><td>≥95% ✓</td></tr>
+        <tr><td>Plates with majority of main items found</td><td>27%</td><td>40%</td><td><strong>≥80% ✗</strong></td></tr>
+        <tr><td>Median portion error (matched items)</td><td>60%</td><td>42%</td><td>recorded</td></tr>
+        <tr><td>Median calorie proxy error</td><td>67%</td><td>56%</td><td><strong>≤30% ✗</strong></td></tr>
+      </table>
+    </div>
+
+    <p>Two lessons in one table. <strong>Structured output is solved</strong> — with fence-stripping and dedupe, every single response parsed. The failure is perception: sausages identified as flatbread, components missed outright, the occasional repetition spiral (one plate came back as five rows of "pineapple"). Prompt iteration moved main-item recall from 38% to 48% and plateaued. And <strong>scale doesn't save you</strong>: E4B — which can't run on a 6&nbsp;GB phone anyway — buys ~7–13 points and still lands at half the bar, on the friendliest possible photos.</p>
+
+    <p>Decision: park the feature. Ship nothing rather than a scanner that misses half the plate.</p>
+
+    <h2>…and then a takeout tray changed the answer</h2>
+
+    <p>While wrapping up, we ran one handheld photo of an actual dinner — a takeout tray of pasta, sauce, and a meatball, the components visibly separate — and E2B identified it perfectly in 13 seconds.</p>
+
+    <p>That exposed a confound in the benchmark: cafeteria rig shots are photographically clean but <em>compositionally</em> brutal — foods merged, layered, sauced together. A typical phone photo of a typical meal is the reverse. The dataset was testing the hard case and we'd read it as the average case.</p>
+
+    <p>So we set a second, honest gate: ten photos of the developer's real meals — restaurant plates, breakfast tacos, avocado toast, plus two adversarial cases (a bowl of raw sweet potatoes, a maple syrup bottle) — through three output contracts: components-only, dish-level ("spaghetti with meatballs, 650&nbsp;g"), and a hybrid emitting a headline meal name <em>plus</em> components. Pass bar: at least 7 of 10 identifications a human would accept.</p>
+
+    <p>The hybrid contract scored 8–9 out of 10. Better yet, its failures were <em>graceful</em>: cavatelli read as "spaghetti," turkey read as "chicken" — adjacent-name substitutions that are one tap-to-swap from correct in the editable plate, not fabrications. (It even read the maple syrup label.) One contract quirk survived into production code: the model's <code>total_g</code> routinely disagrees with the sum of its own components, so the parser is explicitly forbidden from assuming consistency.</p>
+
+    <p>Verdict: ship it — as an explicitly <em>experimental</em> feature, labeled "works best on a few clearly separated foods," with the editable plate mandatory.</p>
+
+    <h2>Getting 2.58&nbsp;GB of model into an iOS app</h2>
+
+    <p>The model obviously can't ship in the binary. It's a user-initiated, resumable background download (Wi-Fi-sized warning, progress UI) into Application Support, excluded from backup, deletable from settings. Without the model, the scan button degrades to an explainer — never a dead button. Integration was where the war stories accumulated:</p>
+
+    <ul>
+      <li><strong>The SPM package had to be vendored.</strong> LiteRT-LM's manifest uses <code>unsafeFlags</code> linker settings, which SPM rejects in a remote versioned dependency. We commit only the manifest and Swift wrapper (~168&nbsp;KB); the ~200&nbsp;MB xcframework still downloads from the checksum-pinned release URL.</li>
+      <li><strong>The v0.14.0 release is internally inconsistent.</strong> The prebuilt binary's header exposes a chunk-based streaming callback; the tag's Swift sources expect a newer JSON-based one — the streaming path cannot compile as released. We stubbed it and use the non-streaming call, which matches the shipped header.</li>
+      <li><strong><code>maxNumTokens</code> must be 4096, not 1024.</strong> Gemma 4's variable-resolution vision encoder emits ~2,394 patch tokens for a 768-pixel photo — not the ~256 you'd expect from the Gemma 3 era. The runtime specializes its graphs to the token budget, so a too-small budget fails tensor allocation (<code>DYNAMIC_UPDATE_SLICE failed to prepare</code>) before inference ever runs.</li>
+      <li><strong>Both increased-memory entitlements are required.</strong> Loading transiently needs ~4&nbsp;GB of address space; without <code>increased-memory-limit</code> and <code>extended-virtual-addressing</code>, Jetsam kills the app mid-load. Once loaded, the 2.58&nbsp;GB file memory-maps down to a ~600&nbsp;MB–1.1&nbsp;GB resident footprint.</li>
+    </ul>
+
+    <h2>The GPU lost</h2>
+
+    <p>End-to-end on the iPhone 15's CPU, warm kernel cache: about <strong>21 seconds</strong> tap-to-plate — 0.6&nbsp;s engine create (mmap is a wonderful thing), ~8.7&nbsp;s vision encode and prefill, ~11.9&nbsp;s decode.</p>
+
+    <p>Surely Metal fixes that? Measured: <strong>19.4 seconds</strong>. The GPU runs vision + prefill 3.5× faster, but decode — the bulk of the time — is memory-bandwidth-bound on an A16 and doesn't move. Meanwhile the GPU path costs 4.9&nbsp;s of per-scan engine setup (vs 0.6) and a one-time ~19&nbsp;s Metal pipeline build after every install. A ~10% net win wasn't worth an experimental numeric path the accuracy gate had never seen, so we shipped CPU. If scans need to get faster, the leverage is a smaller or faster model — not the backend.</p>
+
+    <h2>Why a ±25% meal estimate is still worth shipping</h2>
+
+    <p>The honest framing: portions from a monocular photo are estimates, and the spike measured them as roughly-right-not-precise. Three product decisions make that useful instead of misleading:</p>
+
+    <ul>
+      <li><strong>Identification is the model's job; amounts are the user's.</strong> The editable plate prefills grams for a one-flick correction, and an optional text hint ("that's turkey, not chicken") improves results.</li>
+      <li><strong>Everything is labeled an estimate,</strong> and nothing logs without confirmation.</li>
+      <li><strong>The adaptive-targets loop absorbs systematic error.</strong> FitDIY recalibrates calorie targets from your real weight trend over time — a consistent bias in food estimates comes out in the wash, which is more than can be said for a skipped log. Adherence beats precision.</li>
+    </ul>
+
+    <h2>Reopening criteria</h2>
+
+    <p>The spike harness is a permanent asset. The day a better edge VLM appears — a Gemma successor, Apple's models reaching non-Pro hardware, a Qwen-VL-class model under 3&nbsp;GB — we re-run the same 100 plates against the same bars (≥80% majority-found, ≤30% median calorie error) and the whole downstream pipeline is ready. The scanner ships experimental because that's what it is; the numbers above are why we'd rather tell you that than pretend otherwise.</p>
+
+    <hr>
+
+    <p>FitDIY is free, has no account, no ads, and a privacy label of Data Not Collected — the scanner above runs entirely on your phone. <a href="https://apps.apple.com/us/app/fitdiy/id6787160843">Get it on the App Store</a>, or read <a href="../../about/">why it exists</a>.</p>
+  </article>
+</main>
+
+<footer class="site">
+  <div class="wrap">
+    <a class="badge" href="https://apps.apple.com/us/app/fitdiy/id6787160843"><img src="../../assets/img/appstore-badge.svg" alt="Download on the App Store" width="140" height="47" loading="lazy"></a>
+    <div class="links">
+      <a href="../../">Home</a>
+      <a href="../../updates/">Updates</a>
+      <a href="../../about/">About</a>
+      <a href="../">Blog</a>
+      <a href="https://emalenchek.github.io/fitdiy-privacy/">Privacy policy</a>
+    </div>
+    <p>No analytics, no cookies, no tracking on this site — same policy as the app.</p>
+    <p>Product data from <a href="https://world.openfoodfacts.org/">Open Food Facts</a> (ODbL) and <a href="https://fdc.nal.usda.gov/">USDA FoodData Central</a>. Apple, the Apple logo, and App Store are trademarks of Apple Inc.</p>
+  </div>
+</footer>
+
+</body>
+</html>
